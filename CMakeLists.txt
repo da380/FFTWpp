@@ -1,8 +1,8 @@
-cmake_minimum_required(VERSION 3.19)
+cmake_minimum_required(VERSION 3.24)
 
 project(
   FFTWpp
-  VERSION 1.0.0
+  VERSION 1.1.0
   DESCRIPTION "A modern C++ interface to the FFTW3 library"
   HOMEPAGE_URL "https://github.com/da380/FFTWpp"
   LANGUAGES CXX)
@@ -39,9 +39,13 @@ option(FFTWPP_INSTALL "Generate FFTWpp's install and export rules"
        ${FFTWPP_IS_TOP_LEVEL})
 option(FFTWPP_WARNINGS_AS_ERRORS
        "Treat compiler warnings in FFTWpp's own targets as errors" OFF)
-option(FFTWPP_USE_FFTW_THREADS
+option(FFTWPP_WITH_FFTW_THREADS
        "Link FFTW's threading libraries and enable FFTWpp's threading wrappers"
        OFF)
+# (the option's earlier name, still taken)
+if(DEFINED FFTWPP_USE_FFTW_THREADS)
+  set(FFTWPP_WITH_FFTW_THREADS ${FFTWPP_USE_FFTW_THREADS})
+endif()
 set(FFTWPP_THREAD_BACKEND
     "Threads"
     CACHE STRING
@@ -56,37 +60,86 @@ set_property(CACHE FFTWPP_THREAD_BACKEND PROPERTY STRINGS Threads OpenMP)
 # Dependencies
 # ---------------------------------------------------------------------------
 
-# FFTWpp dispatches on precision at compile time, so all three serial
-# libraries are required whichever precision a given consumer happens to use.
-set(FFTWPP_FFTW_COMPONENTS Double Float LongDouble)
-if(FFTWPP_USE_FFTW_THREADS)
-  foreach(_precision Double Float LongDouble)
-    list(APPEND FFTWPP_FFTW_COMPONENTS ${_precision}${FFTWPP_THREAD_BACKEND})
+# FFTW in double precision is always needed. Single and long double precision
+# are each ON (required), OFF (not linked) or AUTO (linked if found), so that
+# a consumer need not have libraries it does not use. The target defines
+# FFTWPP_HAS_FLOAT and FFTWPP_HAS_LONG_DOUBLE for those that are linked, and
+# the headers refuse at compile time a transform in one that is not.
+set(FFTWPP_WITH_FLOAT AUTO CACHE STRING
+    "FFTW in single precision (AUTO, ON, OFF)")
+set(FFTWPP_WITH_LONG_DOUBLE AUTO CACHE STRING
+    "FFTW in long double precision (AUTO, ON, OFF)")
+set_property(CACHE FFTWPP_WITH_FLOAT PROPERTY STRINGS AUTO ON OFF)
+set_property(CACHE FFTWPP_WITH_LONG_DOUBLE PROPERTY STRINGS AUTO ON OFF)
+
+set(_fftwpp_required Double)
+set(_fftwpp_optional)
+foreach(_precision Float LongDouble)
+  if(_precision STREQUAL "Float")
+    set(_asked "${FFTWPP_WITH_FLOAT}")
+  else()
+    set(_asked "${FFTWPP_WITH_LONG_DOUBLE}")
+  endif()
+  string(TOUPPER "${_asked}" _asked)
+  if(_asked MATCHES "^(ON|1|TRUE|YES|Y)$")
+    list(APPEND _fftwpp_required ${_precision})
+  elseif(_asked STREQUAL "AUTO")
+    list(APPEND _fftwpp_optional ${_precision})
+  elseif(NOT _asked MATCHES "^(OFF|0|FALSE|NO|N)$")
+    message(FATAL_ERROR
+      "FFTWPP_WITH_FLOAT and FFTWPP_WITH_LONG_DOUBLE are each AUTO, ON or OFF.")
+  endif()
+endforeach()
+if(FFTWPP_WITH_FFTW_THREADS)
+  foreach(_precision IN LISTS _fftwpp_required)
+    list(APPEND _fftwpp_required_threads ${_precision}${FFTWPP_THREAD_BACKEND})
   endforeach()
+  foreach(_precision IN LISTS _fftwpp_optional)
+    list(APPEND _fftwpp_optional_threads ${_precision}${FFTWPP_THREAD_BACKEND})
+  endforeach()
+  list(APPEND _fftwpp_required ${_fftwpp_required_threads})
+  list(APPEND _fftwpp_optional ${_fftwpp_optional_threads})
 endif()
-find_package(FFTW REQUIRED COMPONENTS ${FFTWPP_FFTW_COMPONENTS})
+
+find_package(FFTW REQUIRED COMPONENTS ${_fftwpp_required}
+             OPTIONAL_COMPONENTS ${_fftwpp_optional})
+
+# The components linked: those required, and those of the optional ones found.
+set(FFTWPP_FFTW_COMPONENTS ${_fftwpp_required})
+foreach(_component IN LISTS _fftwpp_optional)
+  if(FFTW_${_component}_FOUND)
+    list(APPEND FFTWPP_FFTW_COMPONENTS ${_component})
+  endif()
+endforeach()
+message(STATUS "FFTWpp: FFTW components linked: ${FFTWPP_FFTW_COMPONENTS}")
 
 # FIND_PACKAGE_ARGS makes FetchContent try find_package first, so an installed
 # copy is used when one exists and only an absent dependency is downloaded.
 # Without it every consumer re-downloads and rebuilds, and this project cannot
 # be packaged.
 #
-# The revision fetched is a cache variable whose default is main: the libraries
-# are one author's and move together, so on a development branch tracking main
-# is the point, and every library that fetches NumericConcepts asks for the
-# same revision, whichever of them declares it first. A release must name a
-# state that can be rebuilt, so the commit that tags a release sets this
-# default to the commit it was tested against, and the commit after it sets it
-# back to main. From outside: cmake -DFFTWPP_NUMERICCONCEPTS_TAG=<commit>
-set(FFTWPP_NUMERICCONCEPTS_TAG main CACHE STRING
+# The revision fetched is a cache variable whose default is a fixed revision
+# (a release's tag, or a commit), the one every library of the family names
+# for it, so that a build can be made again and does not depend on which
+# library declares the dependency first. It is a cache variable so that
+# another can be given from outside:
+# cmake -DFFTWPP_NUMERICCONCEPTS_TAG=<tag or commit>
+set(FFTWPP_NUMERICCONCEPTS_TAG v1.1.0 CACHE STRING
     "The NumericConcepts revision to fetch if none is installed")
 mark_as_advanced(FFTWPP_NUMERICCONCEPTS_TAG)
+# A dependency fetched into this build installs itself only if its own switch
+# is on; when this library is to be installed, so must it be, or the exported
+# package would name one that is not there.
+if(FFTWPP_INSTALL)
+  set(NUMERICCONCEPTS_INSTALL ON CACHE BOOL "Install NumericConcepts alongside FFTWpp")
+endif()
 include(FetchContent)
 FetchContent_Declare(
   NumericConcepts
   GIT_REPOSITORY https://github.com/da380/NumericConcepts.git
   GIT_TAG ${FFTWPP_NUMERICCONCEPTS_TAG}
-  FIND_PACKAGE_ARGS NAMES NumericConcepts)
+  SYSTEM
+  FIND_PACKAGE_ARGS NAMES NumericConcepts NO_CMAKE_PACKAGE_REGISTRY NO_CMAKE_SYSTEM_PACKAGE_REGISTRY)
 FetchContent_MakeAvailable(NumericConcepts)
 if(NOT TARGET NumericConcepts::NumericConcepts)
   add_library(NumericConcepts::NumericConcepts ALIAS NumericConcepts)
@@ -106,8 +159,17 @@ foreach(_component IN LISTS FFTWPP_FFTW_COMPONENTS)
   target_link_libraries(FFTWpp INTERFACE FFTW::${_component})
 endforeach()
 
-if(FFTWPP_USE_FFTW_THREADS)
+if(FFTWPP_WITH_FFTW_THREADS)
   target_compile_definitions(FFTWpp INTERFACE FFTWPP_ENABLE_THREADS)
+endif()
+# The headers refuse a precision that is not linked (Core.h): the target
+# says that it declares what is, and which of the two optional ones are.
+target_compile_definitions(FFTWpp INTERFACE FFTWPP_PRECISIONS_DECLARED)
+if(Float IN_LIST FFTWPP_FFTW_COMPONENTS)
+  target_compile_definitions(FFTWpp INTERFACE FFTWPP_HAS_FLOAT)
+endif()
+if(LongDouble IN_LIST FFTWPP_FFTW_COMPONENTS)
+  target_compile_definitions(FFTWpp INTERFACE FFTWPP_HAS_LONG_DOUBLE)
 endif()
 
 target_include_directories(

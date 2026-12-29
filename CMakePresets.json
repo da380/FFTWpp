@@ -1,0 +1,57 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 24,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "default",
+      "displayName": "Default",
+      "description": "FFTWpp as it is built by default, tests and examples included",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "FFTWPP_BUILD_TESTS": "ON",
+        "FFTWPP_BUILD_EXAMPLES": "ON",
+        "FFTWPP_WITH_FLOAT": "ON",
+        "FFTWPP_WITH_LONG_DOUBLE": "ON"
+      }
+    },
+    {
+      "name": "minimal",
+      "displayName": "Minimal",
+      "description": "FFTWpp with everything optional off: what must always build",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "FFTWPP_BUILD_TESTS": "OFF",
+        "FFTWPP_BUILD_EXAMPLES": "OFF",
+        "FFTWPP_INSTALL": "OFF",
+        "FFTWPP_WITH_FLOAT": "OFF",
+        "FFTWPP_WITH_LONG_DOUBLE": "OFF",
+        "FFTWPP_WITH_FFTW_THREADS": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "default",
+      "configurePreset": "default"
+    },
+    {
+      "name": "minimal",
+      "configurePreset": "minimal"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "default",
+      "configurePreset": "default",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}
