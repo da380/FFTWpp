@@ -107,7 +107,7 @@ your own direct calls into the FFTW C API against the same mutex.
 
 FFTW's ability to split a *single* transform across threads is a separate,
 opt-in feature; see FFTWpp::ThreadSession and the CMake option
-`FFTWPP_USE_FFTW_THREADS`.
+`FFTWPP_WITH_FFTW_THREADS`.
 
 @subsection alignment Alignment
 

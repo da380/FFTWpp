@@ -107,7 +107,7 @@ dimensions.
   is not counted, and `CleanUp` throws rather than leaving a live plan
   undefined. None of these calls `CleanUp` successfully: doing so mid-suite
   would discard the wisdom other tests rely on.
-- `FftwThreads.*` — with `FFTWPP_USE_FFTW_THREADS=ON`, a `ThreadSession` plans
+- `FftwThreads.*` — with `FFTWPP_WITH_FFTW_THREADS=ON`, a `ThreadSession` plans
   and executes a large transform and a non-positive thread count is rejected.
   Otherwise a single test asserts that `ThreadsEnabled` is false.
 
@@ -150,6 +150,22 @@ dimensions.
   and that clearing one leaves the others, single-precision files, that a
   failed import names the precision and the file, and that generating with
   `Estimate` is a no-op.
+
+### `PrecisionFloat.cpp`, `PrecisionLongDouble.cpp` — a precision that is not linked
+
+Not part of `fftwpp_tests`: each is a small program that transforms in one of
+the two optional precisions, and CTest compiles it (syntax only, GCC and Clang)
+twice.
+
+- `Precision.FloatNotLinkedIsRefused`, `Precision.LongDoubleNotLinkedIsRefused`
+  — compiled as a build that does not link the precision would compile it, the
+  compiler must stop with the message that names the option to turn on.
+- `Precision.FloatLinkedCompiles`, `Precision.LongDoubleLinkedCompiles` — with
+  the precision declared as linked, the same source compiles.
+
+The suite proper transforms in every precision, so it is built only where all
+three FFTW libraries are linked; in a build without one of them these four
+tests are what runs.
 
 ### `OdrInclude.cpp`
 

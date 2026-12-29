@@ -61,7 +61,7 @@ include(FetchContent)
 FetchContent_Declare(
   FFTWpp
   GIT_REPOSITORY https://github.com/da380/FFTWpp.git
-  GIT_TAG main
+  GIT_TAG v1.1.0
   FIND_PACKAGE_ARGS NAMES FFTWpp)
 FetchContent_MakeAvailable(FFTWpp)
 target_link_libraries(YourTarget PRIVATE FFTWpp::FFTWpp)
@@ -70,6 +70,12 @@ target_link_libraries(YourTarget PRIVATE FFTWpp::FFTWpp)
 `FIND_PACKAGE_ARGS` is worth the one line: `FetchContent_MakeAvailable` then
 tries `find_package` first, so an installed copy is used when one exists and
 only a genuinely absent dependency is downloaded.
+
+FFTWpp finds its own dependency, NumericConcepts, in the same way. The revision
+fetched is always pinned: `FFTWPP_NUMERICCONCEPTS_TAG` names a fixed one (a
+release's tag, or a commit), never a branch, and it is the one this version of
+FFTWpp was tested with. Another can be given with
+`-DFFTWPP_NUMERICCONCEPTS_TAG=<tag or commit>`.
 
 ### Build options
 
@@ -80,14 +86,20 @@ only a genuinely absent dependency is downloaded.
 | `FFTWPP_BUILD_DOCS` | `OFF` | Build the Doxygen documentation |
 | `FFTWPP_INSTALL` | on at top level | Generate install and export rules |
 | `FFTWPP_WARNINGS_AS_ERRORS` | `OFF` | Treat warnings in FFTWpp's own targets as errors |
-| `FFTWPP_USE_FFTW_THREADS` | `OFF` | Link FFTW's threading libraries |
+| `FFTWPP_WITH_FLOAT` | `AUTO` | FFTW in single precision: `ON` (required), `OFF` (not linked) or `AUTO` (linked if found) |
+| `FFTWPP_WITH_LONG_DOUBLE` | `AUTO` | FFTW in long double precision: `ON`, `OFF` or `AUTO` |
+| `FFTWPP_WITH_FFTW_THREADS` | `OFF` | Link FFTW's threading libraries (`FFTWPP_USE_FFTW_THREADS`, the option's earlier name, is still taken) |
 | `FFTWPP_THREAD_BACKEND` | `Threads` | Which FFTW threading library to link: `Threads` (pthreads) or `OpenMP` |
 
 ### Requirements
 
-A C++20 compiler and FFTW3 built for all three precisions: `libfftw3`,
-`libfftw3f` and `libfftw3l`. On Debian and Ubuntu that is `libfftw3-dev`; on
-macOS, `brew install fftw`.
+A C++20 compiler, CMake 3.24 or newer, and FFTW3. Double precision
+(`libfftw3`) is always required. Single and long double precision (`libfftw3f`
+and `libfftw3l`) are linked if they are found, or as `FFTWPP_WITH_FLOAT` and
+`FFTWPP_WITH_LONG_DOUBLE` say; a transform in a precision that is not linked is
+refused at compile time, with a message that names the option. The library's
+own test suite needs all three. On Debian and Ubuntu `libfftw3-dev` provides
+all three; on macOS, `brew install fftw`.
 
 GCC 11, Clang 16 and Apple Clang 15 or newer should all work; CI covers GCC
 13, Clang 18 and the Apple Clang on the current macOS runner. The library
@@ -336,7 +348,7 @@ consumer that already parallelises over many independent transforms — the
 common case in this library's intended use — wants each plan single-threaded,
 and nesting the two is worse than either.
 
-Turn it on with `-DFFTWPP_USE_FFTW_THREADS=ON`, which links FFTW's threading
+Turn it on with `-DFFTWPP_WITH_FFTW_THREADS=ON`, which links FFTW's threading
 libraries and defines `FFTWPP_ENABLE_THREADS`.
 
 ```cpp
