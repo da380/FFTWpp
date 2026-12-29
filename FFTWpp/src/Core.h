@@ -33,10 +33,56 @@
 #include "NumericConcepts/Numeric.hpp"
 #include "fftw3.h"
 
+// Which of FFTW's libraries the build links. The package's CMake target says
+// so: it defines FFTWPP_PRECISIONS_DECLARED, and FFTWPP_HAS_FLOAT and
+// FFTWPP_HAS_LONG_DOUBLE for those of the two optional precisions that it
+// links (double is always linked). Headers used without that target declare
+// nothing and are taken to have all three, which is then the caller's to see
+// to.
+#if defined(FFTWPP_PRECISIONS_DECLARED) && !defined(FFTWPP_HAS_FLOAT)
+#define FFTWPP_LINKS_FLOAT 0
+#else
+#define FFTWPP_LINKS_FLOAT 1
+#endif
+#if defined(FFTWPP_PRECISIONS_DECLARED) && !defined(FFTWPP_HAS_LONG_DOUBLE)
+#define FFTWPP_LINKS_LONG_DOUBLE 0
+#else
+#define FFTWPP_LINKS_LONG_DOUBLE 1
+#endif
+
 /**
  * @brief Main namespace for the FFTWpp C++ wrapper library.
  */
 namespace FFTWpp {
+
+/** @brief Whether FFTW in single precision is linked into this build. */
+inline constexpr bool HasFloat = FFTWPP_LINKS_FLOAT != 0;
+/** @brief Whether FFTW in long double precision is linked into this build. */
+inline constexpr bool HasLongDouble = FFTWPP_LINKS_LONG_DOUBLE != 0;
+
+namespace Internal {
+
+/**
+ * @brief Refuses, where it is compiled, a precision whose FFTW library the
+ * build does not link.
+ * @details Every wrapper that calls FFTW in single or long double precision
+ * calls this first, so that a transform in a precision that was left out is
+ * an error of the compiler with the remedy in it, not an undefined symbol of
+ * the linker.
+ */
+template <typename Real>
+constexpr void RequirePrecision() {
+  static_assert(HasFloat || !std::same_as<Real, float>,
+                "FFTWpp: FFTW in single precision is not linked into this "
+                "build. Configure FFTWpp with FFTWPP_WITH_FLOAT=ON (and have "
+                "libfftw3f installed) to transform floats.");
+  static_assert(HasLongDouble || !std::same_as<Real, long double>,
+                "FFTWpp: FFTW in long double precision is not linked into "
+                "this build. Configure FFTWpp with FFTWPP_WITH_LONG_DOUBLE=ON "
+                "(and have libfftw3l installed) to transform long doubles.");
+}
+
+}  // namespace Internal
 
 //------------------------------------------------------//
 //              Define some useful concepts             //
@@ -272,9 +318,13 @@ inline void CleanUp() {
         "call CleanUp, which most programs have no reason to.");
   }
   const auto lock = PlannerLock{};
+#if FFTWPP_LINKS_FLOAT
   fftwf_cleanup();
+#endif
   fftw_cleanup();
+#if FFTWPP_LINKS_LONG_DOUBLE
   fftwl_cleanup();
+#endif
 }
 
 /**
@@ -287,12 +337,14 @@ inline void CleanUp() {
 template <NumericConcepts::Real Real>
 auto ComplexCast(std::complex<Real>* z) {
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return reinterpret_cast<fftwf_complex*>(z);
   }
   if constexpr (NumericConcepts::Double<Real>) {
     return reinterpret_cast<fftw_complex*>(z);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return reinterpret_cast<fftwl_complex*>(z);
   }
 }
@@ -315,12 +367,14 @@ auto ComplexCast(std::complex<Real>* z) {
 template <NumericConcepts::Real Real>
 [[nodiscard]] int AlignmentOf(Real* p) {
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_alignment_of(p);
   }
   if constexpr (NumericConcepts::Double<Real>) {
     return fftw_alignment_of(p);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_alignment_of(p);
   }
 }
@@ -399,9 +453,17 @@ inline constexpr bool ThreadsEnabled =
  */
 [[nodiscard]] inline bool InitialiseThreads() {
   const auto lock = PlannerLock{};
+#if FFTWPP_LINKS_FLOAT
   const auto f = fftwf_init_threads();
+#else
+  const auto f = 1;
+#endif
   const auto d = fftw_init_threads();
+#if FFTWPP_LINKS_LONG_DOUBLE
   const auto l = fftwl_init_threads();
+#else
+  const auto l = 1;
+#endif
   return f != 0 && d != 0 && l != 0;
 }
 
@@ -419,9 +481,13 @@ inline void PlanWithNumberOfThreads(int numberOfThreads) {
     throw std::invalid_argument("the number of FFTW threads must be positive");
   }
   const auto lock = PlannerLock{};
+#if FFTWPP_LINKS_FLOAT
   fftwf_plan_with_nthreads(numberOfThreads);
+#endif
   fftw_plan_with_nthreads(numberOfThreads);
+#if FFTWPP_LINKS_LONG_DOUBLE
   fftwl_plan_with_nthreads(numberOfThreads);
+#endif
 }
 
 /**
@@ -442,9 +508,13 @@ inline void CleanUpThreads() {
         "undefined. Destroy every Ranges::Plan first.");
   }
   const auto lock = PlannerLock{};
+#if FFTWPP_LINKS_FLOAT
   fftwf_cleanup_threads();
+#endif
   fftw_cleanup_threads();
+#if FFTWPP_LINKS_LONG_DOUBLE
   fftwl_cleanup_threads();
+#endif
 }
 
 /**
@@ -523,12 +593,14 @@ auto Plan(int n, std::complex<Real>* in, std::complex<Real>* out, int sign,
           unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_dft_1d(n, ComplexCast(in), ComplexCast(out), sign, flag);
   }
   if constexpr (NumericConcepts::Double<Real>) {
     return fftw_plan_dft_1d(n, ComplexCast(in), ComplexCast(out), sign, flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_dft_1d(n, ComplexCast(in), ComplexCast(out), sign, flag);
   }
 }
@@ -546,12 +618,14 @@ template <NumericConcepts::Real Real>
 auto Plan(int n, Real* in, std::complex<Real>* out, unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_dft_r2c_1d(n, in, ComplexCast(out), flag);
   }
   if constexpr (NumericConcepts::Double<Real>) {
     return fftw_plan_dft_r2c_1d(n, in, ComplexCast(out), flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_dft_r2c_1d(n, in, ComplexCast(out), flag);
   }
 }
@@ -569,12 +643,14 @@ template <NumericConcepts::Real Real>
 auto Plan(int n, std::complex<Real>* in, Real* out, unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_dft_c2r_1d(n, ComplexCast(in), out, flag);
   }
   if constexpr (NumericConcepts::Double<Real>) {
     return fftw_plan_dft_c2r_1d(n, ComplexCast(in), out, flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_dft_c2r_1d(n, ComplexCast(in), out, flag);
   }
 }
@@ -593,12 +669,14 @@ template <NumericConcepts::Real Real>
 auto Plan(int n, Real* in, Real* out, fftw_r2r_kind kind, unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_r2r_1d(n, in, out, kind, flag);
   }
   if constexpr (NumericConcepts::Double<Real>) {
     return fftw_plan_r2r_1d(n, in, out, kind, flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_r2r_1d(n, in, out, kind, flag);
   }
 }
@@ -624,6 +702,7 @@ auto Plan(int n0, int n1, std::complex<Real>* in, std::complex<Real>* out,
           int sign, unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_dft_2d(n0, n1, ComplexCast(in), ComplexCast(out), sign,
                              flag);
   }
@@ -632,6 +711,7 @@ auto Plan(int n0, int n1, std::complex<Real>* in, std::complex<Real>* out,
                             flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_dft_2d(n0, n1, ComplexCast(in), ComplexCast(out), sign,
                              flag);
   }
@@ -651,12 +731,14 @@ template <NumericConcepts::Real Real>
 auto Plan(int n0, int n1, Real* in, std::complex<Real>* out, unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_dft_r2c_2d(n0, n1, in, ComplexCast(out), flag);
   }
   if constexpr (NumericConcepts::Double<Real>) {
     return fftw_plan_dft_r2c_2d(n0, n1, in, ComplexCast(out), flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_dft_r2c_2d(n0, n1, in, ComplexCast(out), flag);
   }
 }
@@ -675,12 +757,14 @@ template <NumericConcepts::Real Real>
 auto Plan(int n0, int n1, std::complex<Real>* in, Real* out, unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_dft_c2r_2d(n0, n1, ComplexCast(in), out, flag);
   }
   if constexpr (NumericConcepts::Double<Real>) {
     return fftw_plan_dft_c2r_2d(n0, n1, ComplexCast(in), out, flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_dft_c2r_2d(n0, n1, ComplexCast(in), out, flag);
   }
 }
@@ -702,12 +786,14 @@ auto Plan(int n0, int n1, Real* in, Real* out, fftw_r2r_kind kind0,
           fftw_r2r_kind kind1, unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_r2r_2d(n0, n1, in, out, kind0, kind1, flag);
   }
   if constexpr (NumericConcepts::Double<Real>) {
     return fftw_plan_r2r_2d(n0, n1, in, out, kind0, kind1, flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_r2r_2d(n0, n1, in, out, kind0, kind1, flag);
   }
 }
@@ -734,6 +820,7 @@ auto Plan(int n0, int n1, int n2, std::complex<Real>* in,
           std::complex<Real>* out, int sign, unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_dft_3d(n0, n1, n2, ComplexCast(in), ComplexCast(out),
                              sign, flag);
   }
@@ -742,6 +829,7 @@ auto Plan(int n0, int n1, int n2, std::complex<Real>* in,
                             flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_dft_3d(n0, n1, n2, ComplexCast(in), ComplexCast(out),
                              sign, flag);
   }
@@ -763,12 +851,14 @@ auto Plan(int n0, int n1, int n2, Real* in, std::complex<Real>* out,
           unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_dft_r2c_3d(n0, n1, n2, in, ComplexCast(out), flag);
   }
   if constexpr (NumericConcepts::Double<Real>) {
     return fftw_plan_dft_r2c_3d(n0, n1, n2, in, ComplexCast(out), flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_dft_r2c_3d(n0, n1, n2, in, ComplexCast(out), flag);
   }
 }
@@ -789,12 +879,14 @@ auto Plan(int n0, int n1, int n2, std::complex<Real>* in, Real* out,
           unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_dft_c2r_3d(n0, n1, n2, ComplexCast(in), out, flag);
   }
   if constexpr (NumericConcepts::Double<Real>) {
     return fftw_plan_dft_c2r_3d(n0, n1, n2, ComplexCast(in), out, flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_dft_c2r_3d(n0, n1, n2, ComplexCast(in), out, flag);
   }
 }
@@ -818,12 +910,14 @@ auto Plan(int n0, int n1, int n2, Real* in, Real* out, fftw_r2r_kind kind0,
           fftw_r2r_kind kind1, fftw_r2r_kind kind2, unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_r2r_3d(n0, n1, n2, in, out, kind0, kind1, kind2, flag);
   }
   if constexpr (NumericConcepts::Double<Real>) {
     return fftw_plan_r2r_3d(n0, n1, n2, in, out, kind0, kind1, kind2, flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_r2r_3d(n0, n1, n2, in, out, kind0, kind1, kind2, flag);
   }
 }
@@ -849,6 +943,7 @@ auto Plan(int rank, int* n, std::complex<Real>* in, std::complex<Real>* out,
           int sign, unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_dft(rank, n, ComplexCast(in), ComplexCast(out), sign,
                           flag);
   }
@@ -857,6 +952,7 @@ auto Plan(int rank, int* n, std::complex<Real>* in, std::complex<Real>* out,
                          flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_dft(rank, n, ComplexCast(in), ComplexCast(out), sign,
                           flag);
   }
@@ -876,12 +972,14 @@ template <NumericConcepts::Real Real>
 auto Plan(int rank, int* n, Real* in, std::complex<Real>* out, unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_dft_r2c(rank, n, in, ComplexCast(out), flag);
   }
   if constexpr (NumericConcepts::Double<Real>) {
     return fftw_plan_dft_r2c(rank, n, in, ComplexCast(out), flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_dft_r2c(rank, n, in, ComplexCast(out), flag);
   }
 }
@@ -900,12 +998,14 @@ template <NumericConcepts::Real Real>
 auto Plan(int rank, int* n, std::complex<Real>* in, Real* out, unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_dft_c2r(rank, n, ComplexCast(in), out, flag);
   }
   if constexpr (NumericConcepts::Double<Real>) {
     return fftw_plan_dft_c2r(rank, n, ComplexCast(in), out, flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_dft_c2r(rank, n, ComplexCast(in), out, flag);
   }
 }
@@ -927,12 +1027,14 @@ auto Plan(int rank, int* n, Real* in, Real* out, fftw_r2r_kind* kind,
           unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_r2r(rank, n, in, out, kind, flag);
   }
   if constexpr (NumericConcepts::Double<Real>) {
     return fftw_plan_r2r(rank, n, in, out, kind, flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_r2r(rank, n, in, out, kind, flag);
   }
 }
@@ -971,6 +1073,7 @@ auto Plan(int rank, int* n, int howMany, std::complex<Real>* in, int* inEmbed,
           int outStride, int outDist, int sign, unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_many_dft(rank, n, howMany, ComplexCast(in), inEmbed,
                                inStride, inDist, ComplexCast(out), outEmbed,
                                outStride, outDist, sign, flag);
@@ -981,6 +1084,7 @@ auto Plan(int rank, int* n, int howMany, std::complex<Real>* in, int* inEmbed,
                               outStride, outDist, sign, flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_many_dft(rank, n, howMany, ComplexCast(in), inEmbed,
                                inStride, inDist, ComplexCast(out), outEmbed,
                                outStride, outDist, sign, flag);
@@ -1014,6 +1118,7 @@ auto Plan(int rank, int* n, int howMany, Real* in, int* inEmbed, int inStride,
           int outDist, unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_many_dft_r2c(rank, n, howMany, in, inEmbed, inStride,
                                    inDist, ComplexCast(out), outEmbed,
                                    outStride, outDist, flag);
@@ -1024,6 +1129,7 @@ auto Plan(int rank, int* n, int howMany, Real* in, int* inEmbed, int inStride,
                                   outDist, flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_many_dft_r2c(rank, n, howMany, in, inEmbed, inStride,
                                    inDist, ComplexCast(out), outEmbed,
                                    outStride, outDist, flag);
@@ -1057,6 +1163,7 @@ auto Plan(int rank, int* n, int howMany, std::complex<Real>* in, int* inEmbed,
           int outDist, unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_many_dft_c2r(rank, n, howMany, ComplexCast(in), inEmbed,
                                    inStride, inDist, out, outEmbed, outStride,
                                    outDist, flag);
@@ -1067,6 +1174,7 @@ auto Plan(int rank, int* n, int howMany, std::complex<Real>* in, int* inEmbed,
                                   outDist, flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_many_dft_c2r(rank, n, howMany, ComplexCast(in), inEmbed,
                                    inStride, inDist, out, outEmbed, outStride,
                                    outDist, flag);
@@ -1101,6 +1209,7 @@ auto Plan(int rank, int* n, int howMany, Real* in, int* inEmbed, int inStride,
           fftw_r2r_kind* kind, unsigned flag) {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_plan_many_r2r(rank, n, howMany, in, inEmbed, inStride, inDist,
                                out, outEmbed, outStride, outDist, kind, flag);
   }
@@ -1109,6 +1218,7 @@ auto Plan(int rank, int* n, int howMany, Real* in, int* inEmbed, int inStride,
                               out, outEmbed, outStride, outDist, kind, flag);
   }
   if constexpr (NumericConcepts::LongDouble<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwl_plan_many_r2r(rank, n, howMany, in, inEmbed, inStride, inDist,
                                out, outEmbed, outStride, outDist, kind, flag);
   }
@@ -1226,6 +1336,7 @@ auto Plan(int rank, const Dim* dims, int howManyRank, const Dim* howManyDims,
     const auto d = Internal::ToIoDim(dims, rank);
     const auto h = Internal::ToIoDim(howManyDims, howManyRank);
     if constexpr (NumericConcepts::Float<Real>) {
+      Internal::RequirePrecision<Real>();
       return fftwf_plan_guru_dft(rank, d.data(), howManyRank, h.data(),
                                  ComplexCast(in), ComplexCast(out), sign, flag);
     }
@@ -1234,6 +1345,7 @@ auto Plan(int rank, const Dim* dims, int howManyRank, const Dim* howManyDims,
                                 ComplexCast(in), ComplexCast(out), sign, flag);
     }
     if constexpr (NumericConcepts::LongDouble<Real>) {
+      Internal::RequirePrecision<Real>();
       return fftwl_plan_guru_dft(rank, d.data(), howManyRank, h.data(),
                                  ComplexCast(in), ComplexCast(out), sign, flag);
     }
@@ -1241,6 +1353,7 @@ auto Plan(int rank, const Dim* dims, int howManyRank, const Dim* howManyDims,
     const auto d = Internal::ToIoDim64(dims, rank);
     const auto h = Internal::ToIoDim64(howManyDims, howManyRank);
     if constexpr (NumericConcepts::Float<Real>) {
+      Internal::RequirePrecision<Real>();
       return fftwf_plan_guru64_dft(rank, d.data(), howManyRank, h.data(),
                                    ComplexCast(in), ComplexCast(out), sign,
                                    flag);
@@ -1251,6 +1364,7 @@ auto Plan(int rank, const Dim* dims, int howManyRank, const Dim* howManyDims,
                                   flag);
     }
     if constexpr (NumericConcepts::LongDouble<Real>) {
+      Internal::RequirePrecision<Real>();
       return fftwl_plan_guru64_dft(rank, d.data(), howManyRank, h.data(),
                                    ComplexCast(in), ComplexCast(out), sign,
                                    flag);
@@ -1283,6 +1397,7 @@ auto Plan(int rank, const Dim* dims, int howManyRank, const Dim* howManyDims,
     const auto d = Internal::ToIoDim(dims, rank);
     const auto h = Internal::ToIoDim(howManyDims, howManyRank);
     if constexpr (NumericConcepts::Float<Real>) {
+      Internal::RequirePrecision<Real>();
       return fftwf_plan_guru_dft_r2c(rank, d.data(), howManyRank, h.data(), in,
                                      ComplexCast(out), flag);
     }
@@ -1291,6 +1406,7 @@ auto Plan(int rank, const Dim* dims, int howManyRank, const Dim* howManyDims,
                                     ComplexCast(out), flag);
     }
     if constexpr (NumericConcepts::LongDouble<Real>) {
+      Internal::RequirePrecision<Real>();
       return fftwl_plan_guru_dft_r2c(rank, d.data(), howManyRank, h.data(), in,
                                      ComplexCast(out), flag);
     }
@@ -1298,6 +1414,7 @@ auto Plan(int rank, const Dim* dims, int howManyRank, const Dim* howManyDims,
     const auto d = Internal::ToIoDim64(dims, rank);
     const auto h = Internal::ToIoDim64(howManyDims, howManyRank);
     if constexpr (NumericConcepts::Float<Real>) {
+      Internal::RequirePrecision<Real>();
       return fftwf_plan_guru64_dft_r2c(rank, d.data(), howManyRank, h.data(),
                                        in, ComplexCast(out), flag);
     }
@@ -1306,6 +1423,7 @@ auto Plan(int rank, const Dim* dims, int howManyRank, const Dim* howManyDims,
                                       ComplexCast(out), flag);
     }
     if constexpr (NumericConcepts::LongDouble<Real>) {
+      Internal::RequirePrecision<Real>();
       return fftwl_plan_guru64_dft_r2c(rank, d.data(), howManyRank, h.data(),
                                        in, ComplexCast(out), flag);
     }
@@ -1336,6 +1454,7 @@ auto Plan(int rank, const Dim* dims, int howManyRank, const Dim* howManyDims,
     const auto d = Internal::ToIoDim(dims, rank);
     const auto h = Internal::ToIoDim(howManyDims, howManyRank);
     if constexpr (NumericConcepts::Float<Real>) {
+      Internal::RequirePrecision<Real>();
       return fftwf_plan_guru_dft_c2r(rank, d.data(), howManyRank, h.data(),
                                      ComplexCast(in), out, flag);
     }
@@ -1344,6 +1463,7 @@ auto Plan(int rank, const Dim* dims, int howManyRank, const Dim* howManyDims,
                                     ComplexCast(in), out, flag);
     }
     if constexpr (NumericConcepts::LongDouble<Real>) {
+      Internal::RequirePrecision<Real>();
       return fftwl_plan_guru_dft_c2r(rank, d.data(), howManyRank, h.data(),
                                      ComplexCast(in), out, flag);
     }
@@ -1351,6 +1471,7 @@ auto Plan(int rank, const Dim* dims, int howManyRank, const Dim* howManyDims,
     const auto d = Internal::ToIoDim64(dims, rank);
     const auto h = Internal::ToIoDim64(howManyDims, howManyRank);
     if constexpr (NumericConcepts::Float<Real>) {
+      Internal::RequirePrecision<Real>();
       return fftwf_plan_guru64_dft_c2r(rank, d.data(), howManyRank, h.data(),
                                        ComplexCast(in), out, flag);
     }
@@ -1359,6 +1480,7 @@ auto Plan(int rank, const Dim* dims, int howManyRank, const Dim* howManyDims,
                                       ComplexCast(in), out, flag);
     }
     if constexpr (NumericConcepts::LongDouble<Real>) {
+      Internal::RequirePrecision<Real>();
       return fftwl_plan_guru64_dft_c2r(rank, d.data(), howManyRank, h.data(),
                                        ComplexCast(in), out, flag);
     }
@@ -1387,6 +1509,7 @@ auto Plan(int rank, const Dim* dims, int howManyRank, const Dim* howManyDims,
     const auto d = Internal::ToIoDim(dims, rank);
     const auto h = Internal::ToIoDim(howManyDims, howManyRank);
     if constexpr (NumericConcepts::Float<Real>) {
+      Internal::RequirePrecision<Real>();
       return fftwf_plan_guru_r2r(rank, d.data(), howManyRank, h.data(), in, out,
                                  kind, flag);
     }
@@ -1395,6 +1518,7 @@ auto Plan(int rank, const Dim* dims, int howManyRank, const Dim* howManyDims,
                                 kind, flag);
     }
     if constexpr (NumericConcepts::LongDouble<Real>) {
+      Internal::RequirePrecision<Real>();
       return fftwl_plan_guru_r2r(rank, d.data(), howManyRank, h.data(), in, out,
                                  kind, flag);
     }
@@ -1402,6 +1526,7 @@ auto Plan(int rank, const Dim* dims, int howManyRank, const Dim* howManyDims,
     const auto d = Internal::ToIoDim64(dims, rank);
     const auto h = Internal::ToIoDim64(howManyDims, howManyRank);
     if constexpr (NumericConcepts::Float<Real>) {
+      Internal::RequirePrecision<Real>();
       return fftwf_plan_guru64_r2r(rank, d.data(), howManyRank, h.data(), in,
                                    out, kind, flag);
     }
@@ -1410,6 +1535,7 @@ auto Plan(int rank, const Dim* dims, int howManyRank, const Dim* howManyDims,
                                   out, kind, flag);
     }
     if constexpr (NumericConcepts::LongDouble<Real>) {
+      Internal::RequirePrecision<Real>();
       return fftwl_plan_guru64_r2r(rank, d.data(), howManyRank, h.data(), in,
                                    out, kind, flag);
     }

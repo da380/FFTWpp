@@ -53,10 +53,12 @@ void ExportWisdom(const std::string& filename) {
   const auto lock = PlannerLock{};
   int io = 0;
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     io = fftwf_export_wisdom_to_filename(filename.c_str());
   } else if constexpr (NumericConcepts::Double<Real>) {
     io = fftw_export_wisdom_to_filename(filename.c_str());
   } else {
+    Internal::RequirePrecision<Real>();
     io = fftwl_export_wisdom_to_filename(filename.c_str());
   }
   if (io == 0) {
@@ -78,10 +80,12 @@ void ImportWisdom(const std::string& filename) {
   const auto lock = PlannerLock{};
   int io = 0;
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     io = fftwf_import_wisdom_from_filename(filename.c_str());
   } else if constexpr (NumericConcepts::Double<Real>) {
     io = fftw_import_wisdom_from_filename(filename.c_str());
   } else {
+    Internal::RequirePrecision<Real>();
     io = fftwl_import_wisdom_from_filename(filename.c_str());
   }
   if (io == 0) {
@@ -125,10 +129,12 @@ template <NumericConcepts::Real Real>
 [[nodiscard]] bool ImportSystemWisdom() {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     return fftwf_import_system_wisdom() != 0;
   } else if constexpr (NumericConcepts::Double<Real>) {
     return fftw_import_system_wisdom() != 0;
   } else {
+    Internal::RequirePrecision<Real>();
     return fftwl_import_system_wisdom() != 0;
   }
 }
@@ -146,10 +152,12 @@ template <NumericConcepts::Real Real>
   const auto lock = PlannerLock{};
   char* raw = nullptr;
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     raw = fftwf_export_wisdom_to_string();
   } else if constexpr (NumericConcepts::Double<Real>) {
     raw = fftw_export_wisdom_to_string();
   } else {
+    Internal::RequirePrecision<Real>();
     raw = fftwl_export_wisdom_to_string();
   }
   if (raw == nullptr) {
@@ -174,10 +182,12 @@ void ImportWisdomFromString(const std::string& wisdom) {
   const auto lock = PlannerLock{};
   int io = 0;
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     io = fftwf_import_wisdom_from_string(wisdom.c_str());
   } else if constexpr (NumericConcepts::Double<Real>) {
     io = fftw_import_wisdom_from_string(wisdom.c_str());
   } else {
+    Internal::RequirePrecision<Real>();
     io = fftwl_import_wisdom_from_string(wisdom.c_str());
   }
   if (io == 0) {
@@ -192,9 +202,13 @@ void ImportWisdomFromString(const std::string& wisdom) {
  */
 inline void ForgetWisdom() {
   const auto lock = PlannerLock{};
+#if FFTWPP_LINKS_FLOAT
   fftwf_forget_wisdom();
+#endif
   fftw_forget_wisdom();
+#if FFTWPP_LINKS_LONG_DOUBLE
   fftwl_forget_wisdom();
+#endif
 }
 
 /**
@@ -205,10 +219,12 @@ template <NumericConcepts::Real Real>
 void ForgetWisdom() {
   const auto lock = PlannerLock{};
   if constexpr (NumericConcepts::Float<Real>) {
+    Internal::RequirePrecision<Real>();
     fftwf_forget_wisdom();
   } else if constexpr (NumericConcepts::Double<Real>) {
     fftw_forget_wisdom();
   } else {
+    Internal::RequirePrecision<Real>();
     fftwl_forget_wisdom();
   }
 }
